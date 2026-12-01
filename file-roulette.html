@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File Roulette</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* Layout: one arcade "machine" column — a big drop slot that turns into the stage, a result ticket, then the collection shelf. Single deliberate dark look. */
+:root {
+  --bg: #16122a;
+  --panel: #231c42;
+  --panel-2: #2e2556;
+  --fg: #f4f0ff;
+  --muted: #a99fd1;
+  --slot: #ffd23f;
+  --pink: #ff5d8f;
+  --mint: #3ee6b0;
+  --sky: #5cc8ff;
+  --paper: #fbf8ef;
+  --ink: #1c1733;
+  --display: "Bungee", "Impact", system-ui, sans-serif;
+  --body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  background-image: radial-gradient(circle at 20% 0%, #2b1f5a 0, transparent 45%), radial-gradient(circle at 90% 100%, #3a1640 0, transparent 40%);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+.wrap { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+h1 { font-family: var(--display); font-weight: 400; font-size: clamp(2rem, 7vw, 3.2rem); line-height: 1; margin: 0; letter-spacing: .01em; color: var(--slot); text-shadow: 4px 4px 0 var(--pink); }
+.tag { margin: 8px 0 0; color: var(--muted); max-width: 46ch; }
+.icon-btn { font: 700 13px var(--body); color: var(--fg); background: var(--panel-2); border: 2px solid #4a3f80; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.icon-btn:hover { border-color: var(--slot); }
+button:focus-visible, .drop:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
+
+/* The machine */
+.machine { background: var(--panel); border-radius: 28px; padding: 14px; box-shadow: 0 0 0 4px #3b3170, 0 18px 0 -2px #0d0a1c; }
+#box { position: relative; height: 360px; border-radius: 18px; overflow: hidden; background: #120e24; }
+.drop {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 20px;
+  border: 4px dashed var(--slot); border-radius: 18px; cursor: pointer;
+  background: repeating-linear-gradient(-45deg, transparent 0 22px, rgba(255,210,63,.04) 22px 44px);
+  transition: background-color .15s, transform .15s;
+}
+.drop.over { background-color: rgba(255,210,63,.14); border-style: solid; }
+.drop.over .slot-arrow { transform: translateY(10px); }
+.slot-arrow { width: 64px; height: 64px; transition: transform .15s; animation: bob 1.6s ease-in-out infinite; }
+@keyframes bob { 50% { translate: 0 8px; } }
+.drop-title { font-family: var(--display); font-size: clamp(1.3rem, 5vw, 2rem); line-height: 1.1; margin: 0; color: var(--fg); text-wrap: balance; }
+.drop-sub { margin: 0; font-weight: 700; color: var(--slot); font-size: 1.1rem; }
+.drop-note { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.drop-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.btn { font: 700 15px var(--body); border: 0; border-radius: 12px; padding: 10px 18px; cursor: pointer; color: var(--ink); background: var(--slot); box-shadow: 0 4px 0 #b8901a; transition: transform .08s, box-shadow .08s; }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #b8901a; }
+.btn.ghost { background: var(--panel-2); color: var(--fg); box-shadow: 0 4px 0 #120e24; }
+.btn.pink { background: var(--pink); box-shadow: 0 4px 0 #a8305a; }
+
+#stage { position: absolute; inset: 0; }
+#fxcanvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+.spot { position: absolute; inset: 0; background: radial-gradient(circle at 50% 55%, #2a2152 0, #120e24 65%); }
+.floor { position: absolute; left: 0; right: 0; bottom: 0; height: 60px; background: linear-gradient(#1c1638, #0f0b20); border-top: 2px solid #3b3170; }
+
+/* The file sprite */
+.actor { position: absolute; left: 50%; top: 50%; width: 96px; height: 120px; margin: -64px 0 0 -48px; z-index: 5; }
+.file { position: absolute; inset: 0; background: var(--paper); border-radius: 6px; clip-path: polygon(0 0, 72% 0, 100% 22%, 100% 100%, 0 100%); box-shadow: inset 0 -6px 0 rgba(0,0,0,.08); overflow: hidden; }
+.file::after { content: ""; position: absolute; right: 0; top: 0; width: 28%; height: 22%; background: #d9d2bd; border-bottom-left-radius: 6px; }
+.file .ext { position: absolute; left: 8px; bottom: 30px; font: 700 15px var(--mono); color: #fff; background: var(--pink); padding: 2px 6px; border-radius: 4px; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file .lines { position: absolute; left: 10px; right: 14px; top: 34px; height: 30px; background: repeating-linear-gradient(#cfc8b2 0 3px, transparent 3px 9px); opacity: .8; }
+.file img, .file video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.file.folder { background: var(--slot); clip-path: polygon(0 0, 44% 0, 54% 14%, 100% 14%, 100% 100%, 0 100%); box-shadow: inset 0 -10px 0 #d9a91c, inset 0 26px 0 -8px #ffe27a; }
+.file.folder::after { display: none; }
+.file.folder .ext { background: var(--ink); }
+.file.folder .count { position: absolute; left: 8px; right: 8px; top: 40px; text-align: center; font: 400 26px var(--display); color: var(--ink); }
+.file .play { position: absolute; right: 6px; bottom: 6px; width: 0; height: 0; border-left: 14px solid #fff; border-top: 9px solid transparent; border-bottom: 9px solid transparent; filter: drop-shadow(0 1px 2px #000); }
+.fname { position: absolute; left: -40px; right: -40px; top: 128px; text-align: center; font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Outcome props */
+.monster { position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; margin: -100px 0 0 -85px; z-index: 6; }
+.jaw { position: absolute; left: 0; width: 170px; height: 85px; background: var(--pink); }
+.jaw.top { top: 0; border-radius: 85px 85px 0 0; transform-origin: 50% 100%; transform: rotate(-28deg); }
+.jaw.bot { top: 85px; border-radius: 0 0 85px 85px; transform-origin: 50% 0; transform: rotate(28deg); }
+.jaw.top::after, .jaw.bot::after { content: ""; position: absolute; right: 8px; width: 40px; height: 12px; background: repeating-linear-gradient(90deg, #fff 0 10px, transparent 10px 14px); }
+.jaw.top::after { bottom: 0; clip-path: polygon(0 0, 100% 0, 90% 100%, 75% 0, 60% 100%, 45% 0, 30% 100%, 15% 0); }
+.jaw.bot::after { top: 0; }
+.monster .eye { position: absolute; left: 70px; top: 22px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: inset 6px 2px 0 6px var(--ink); z-index: 2; }
+.shredder { position: absolute; left: 50%; top: 60%; width: 200px; margin-left: -100px; height: 46px; background: #3b3170; border-radius: 8px; z-index: 8; box-shadow: inset 0 -8px 0 #2a2350; }
+.shredder::before { content: ""; position: absolute; left: 20px; right: 20px; top: -6px; height: 8px; background: #0d0a1c; border-radius: 4px; }
+.strip { position: absolute; top: calc(60% + 40px); width: 9px; height: 54px; background: var(--paper); z-index: 7; border-radius: 0 0 2px 2px; }
+.eyes { position: absolute; left: 18px; top: 40px; display: flex; gap: 20px; z-index: 3; }
+.eyes i { width: 18px; height: 22px; background: #fff; border: 3px solid var(--ink); border-radius: 50%; box-shadow: inset -5px 2px 0 0 var(--ink); }
+.mouth { position: absolute; left: 36px; top: 70px; width: 22px; height: 11px; border: 3px solid var(--ink); border-top: 0; border-radius: 0 0 14px 14px; z-index: 3; }
+.feet { position: absolute; left: 14px; right: 14px; bottom: -12px; display: flex; justify-content: space-between; }
+.feet i { width: 24px; height: 14px; background: var(--pink); border-radius: 12px 12px 6px 6px; }
+.tail { position: absolute; right: -44px; top: 30px; width: 50px; height: 60px; background: var(--sky); clip-path: polygon(0 50%, 100% 0, 80% 50%, 100% 100%); }
+.slip { position: absolute; left: 50%; top: 50%; width: min(320px, 80%); transform: translate(-50%, -50%); background: var(--paper); color: var(--ink); padding: 14px 18px; font: 700 15px var(--mono); text-align: center; border-radius: 4px; z-index: 9; box-shadow: 0 6px 0 rgba(0,0,0,.3); }
+.cards { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center; gap: 14px; z-index: 9; }
+.card { width: 74px; height: 86px; background: var(--paper); color: var(--ink); border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 5px 0 rgba(0,0,0,.35); }
+.card b { font: 400 34px var(--display); line-height: 1; }
+.card small { font: 700 11px var(--body); text-transform: uppercase; letter-spacing: .06em; color: #6a6190; }
+.tiles { position: absolute; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; z-index: 9; }
+.tile { width: 36px; height: 44px; background: var(--slot); color: var(--ink); border-radius: 7px; display: grid; place-items: center; font: 400 22px var(--display); box-shadow: 0 4px 0 #b8901a; }
+.pricetag { position: absolute; left: 50%; top: 0; width: 150px; margin-left: 10px; transform-origin: 30px 0; z-index: 9; }
+.pricetag .string { width: 2px; height: 120px; background: var(--muted); margin-left: 30px; }
+.pricetag .tagbody { background: var(--mint); color: var(--ink); font: 400 20px var(--display); padding: 12px 14px 12px 24px; border-radius: 6px 12px 12px 6px; clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 50%); text-align: center; }
+.hole { position: absolute; left: 50%; top: 50%; width: 180px; height: 180px; margin: -94px 0 0 -90px; border-radius: 50%; background: radial-gradient(circle, #000 0 38%, #3a1a6b 52%, var(--pink) 60%, transparent 70%); z-index: 4; }
+.ice { position: absolute; left: 50%; top: 50%; width: 150px; height: 170px; margin: -90px 0 0 -75px; background: linear-gradient(135deg, rgba(180,235,255,.55), rgba(92,200,255,.3)); border: 3px solid rgba(220,245,255,.8); border-radius: 14px; z-index: 6; box-shadow: inset 10px 10px 0 rgba(255,255,255,.2); }
+.frame { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); padding: 14px; background: linear-gradient(135deg, #e9b949, #8a6215, #f2d27a, #9b6f1c); border-radius: 4px; z-index: 9; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+.frame img, .frame video { display: block; max-width: 220px; max-height: 190px; border: 4px solid #2b210c; }
+.placard { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--paper); color: var(--ink); padding: 6px 12px; font: 12px var(--mono); border-radius: 3px; z-index: 9; white-space: nowrap; max-width: 90%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Result ticket */
+#result { margin-top: 14px; background: var(--paper); color: var(--ink); border-radius: 16px; padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px; }
+.r-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.badge { font: 700 11px var(--body); letter-spacing: .08em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; background: var(--ink); color: var(--slot); }
+.badge.new { background: var(--pink); color: #fff; }
+#rTitle { font-family: var(--display); font-weight: 400; font-size: clamp(1.4rem, 5vw, 1.9rem); line-height: 1.1; margin: 0; text-wrap: balance; }
+#rText { margin: 0; font-size: 17px; max-width: 60ch; }
+.meta { font: 12px var(--mono); color: #6a6190; overflow-wrap: anywhere; }
+.r-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+#result .btn.ghost { background: #e7e1cf; color: var(--ink); box-shadow: 0 4px 0 #c2b998; }
+
+/* Collection */
+.shelf h2 { font-family: var(--display); font-weight: 400; font-size: 1.2rem; margin: 0 0 4px; letter-spacing: .02em; }
+.shelf p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.meter { height: 10px; border-radius: 99px; background: var(--panel-2); overflow: hidden; margin-bottom: 14px; }
+.meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--mint), var(--slot)); transition: width .5s; }
+#chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.chip { font: 700 13px var(--body); padding: 8px 10px; border-radius: 10px; background: var(--panel); color: var(--muted); border: 2px dashed #3b3170; }
+.chip.found { background: var(--panel-2); color: var(--fg); border: 2px solid var(--mint); }
+.chip.rare.found { border-color: var(--slot); }
+.reset { margin-top: 12px; background: none; border: 0; color: var(--muted); font: 13px var(--body); text-decoration: underline; cursor: pointer; padding: 0; }
+.privacy { color: var(--muted); font-size: 13px; text-align: center; margin: 0; }
+
+@media (max-width: 480px) {
+  #box { height: 330px; }
+  .card { width: 64px; height: 76px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slot-arrow { animation: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>File Roulette</h1>
+      <p class="tag">Feed the machine a file. Every drop spins the wheel, and something different happens each time.</p>
+    </div>
+    <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true">Sound: on</button>
+  </header>
+
+  <main class="machine">
+    <div id="box">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Drop files here, or press Enter to choose a file">
+        <svg class="slot-arrow" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 6v36M18 30l14 14 14-14" fill="none" stroke="#ffd23f" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><rect x="8" y="52" width="48" height="7" rx="3.5" fill="#ff5d8f"/></svg>
+        <p class="drop-title">Drag and Drop your files here</p>
+        <p class="drop-sub">From your File Explorer!</p>
+        <p class="drop-note">Files, pictures, videos, even whole folders. Then something will happen. It's always random.</p>
+        <div class="drop-actions">
+          <button class="btn" id="pickBtn" type="button">Open File Explorer</button>
+          <button class="btn ghost" id="sampleBtn" type="button">Try a sample file</button>
+        </div>
+      </div>
+      <div id="stage" hidden>
+        <div class="spot"></div>
+        <div class="floor"></div>
+        <div id="props"></div>
+        <canvas id="fxcanvas"></canvas>
+      </div>
+    </div>
+    <input type="file" id="fileInput" multiple hidden>
+    <input type="file" id="folderInput" webkitdirectory hidden>
+
+    <div id="result" hidden aria-live="polite">
+      <div class="r-top"><span class="badge" id="rBadge">Outcome</span></div>
+      <h2 id="rTitle"></h2>
+      <p id="rText"></p>
+      <div class="meta" id="rMeta"></div>
+      <div class="r-actions">
+        <button class="btn pink" id="againBtn" type="button">Drop another file</button>
+        <button class="btn ghost" id="respinBtn" type="button">Spin this file again</button>
+      </div>
+    </div>
+  </main>
+
+  <section class="shelf">
+    <h2>Outcome collection</h2>
+    <p id="progressText">0 of 0 found. Keep dropping files to discover them all.</p>
+    <div class="meter"><i id="meterFill"></i></div>
+    <div id="chips"></div>
+    <button class="reset" id="resetBtn" type="button">Reset collection</button>
+  </section>
+
+  <p class="privacy">Your files never leave your computer. The machine only reads the name, size and type, and shows pictures locally.</p>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const box = $("#box"), drop = $("#drop"), stage = $("#stage"), props = $("#props");
+  const canvas = $("#fxcanvas"), ctx = canvas.getContext("2d");
+  const result = $("#result");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const randi = (a, b) => Math.floor(rand(a, b + 1));
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const COLORS = ["#ffd23f", "#ff5d8f", "#3ee6b0", "#5cc8ff", "#f4f0ff", "#b388ff"];
+
+  /* ---------- sound ---------- */
+  let audio = null, soundOn = true;
+  function tone(freq, dur = 0.12, type = "square", vol = 0.06, slide = 0) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) {}
+  }
+  function noise(dur = 0.4, vol = 0.12) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const len = Math.floor(audio.sampleRate * dur), buf = audio.createBuffer(1, len, audio.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const s = audio.createBufferSource(), g = audio.createGain(); g.gain.value = vol;
+      s.buffer = buf; s.connect(g).connect(audio.destination); s.start();
+    } catch (e) {}
+  }
+  const jingle = (notes, gap = 90, type = "square") => notes.forEach((f, i) => setTimeout(() => tone(f, 0.14, type), i * gap));
+
+  /* ---------- particles ---------- */
+  const parts = [];
+  function sizeCanvas() {
+    const r = stage.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, r.width * dpr); canvas.height = Math.max(1, r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function burst(x, y, n, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const a = o.angle != null ? o.angle + rand(-(o.spread || 0.5), o.spread || 0.5) : rand(0, Math.PI * 2);
+      const sp = rand(o.min || 1, o.speed || 7);
+      parts.push({
+        x: x + rand(-(o.jx || 0), o.jx || 0), y: y + rand(-(o.jy || 0), o.jy || 0),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        g: o.g ?? 0.22, drag: o.drag ?? 0.99, life: 0, max: rand(o.life || 50, (o.life || 50) * 1.6),
+        size: rand(o.size || 3, (o.size || 3) * 2.2), color: o.color || pick(o.colors || COLORS),
+        shape: o.shape || "rect", rot: rand(0, 6.28), vr: rand(-0.2, 0.2)
+      });
+    }
+  }
+  function centerOf(el) {
+    const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { x: r.left - s.left + r.width / 2, y: r.top - s.top + r.height / 2, w: r.width, h: r.height };
+  }
+  function drawFileShape(p) {
+    const w = p.size * 2.4, h = p.size * 3;
+    ctx.fillStyle = "#fbf8ef"; ctx.beginPath();
+    ctx.moveTo(-w / 2, -h / 2); ctx.lineTo(w / 4, -h / 2); ctx.lineTo(w / 2, -h / 4); ctx.lineTo(w / 2, h / 2); ctx.lineTo(-w / 2, h / 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ff5d8f"; ctx.fillRect(-w / 2 + 2, h / 6, w * 0.55, h / 6);
+  }
+  (function loop() {
+    const w = canvas.width / (window.devicePixelRatio || 1), h = canvas.height / (window.devicePixelRatio || 1);
+    ctx.clearRect(0, 0, w, h);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.vx *= p.drag; p.vy = p.vy * p.drag + p.g; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life++;
+      if (p.life > p.max || p.y > h + 40) { parts.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - p.life / p.max); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      if (p.shape === "circle") { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(0, 0, p.size, 0, 7); ctx.fill(); }
+      else if (p.shape === "ring") { ctx.strokeStyle = p.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, p.size, 0, 7); ctx.stroke(); }
+      else if (p.shape === "file") drawFileShape(p);
+      else if (p.shape === "flake") { ctx.strokeStyle = p.color; ctx.lineWidth = 2; for (let k = 0; k < 3; k++) { ctx.rotate(Math.PI / 3); ctx.beginPath(); ctx.moveTo(-p.size, 0); ctx.lineTo(p.size, 0); ctx.stroke(); } }
+      else { ctx.fillStyle = p.color; ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); }
+      ctx.restore();
+    }
+    requestAnimationFrame(loop);
+  })();
+  function emitWhile(el, ms, every, cfg) {
+    const end = performance.now() + ms;
+    return new Promise((res) => {
+      const t = setInterval(() => {
+        if (performance.now() > end) { clearInterval(t); res(); return; }
+        const c = centerOf(el); burst(c.x + (cfg.dx || 0), c.y + (cfg.dy ? cfg.dy(c) : 0), cfg.n || 3, cfg);
+      }, every);
+    });
+  }
+  function shake(el = box, amt = 8, ms = 400) {
+    if (reduced) return;
+    const f = []; for (let i = 0; i < 8; i++) f.push({ transform: `translate(${rand(-amt, amt)}px, ${rand(-amt, amt)}px)` });
+    f.push({ transform: "none" });
+    el.animate(f, { duration: ms });
+  }
+  const mk = (cls, html = "") => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; props.appendChild(d); return d; };
+  const anim = (el, frames, opts) => el.animate(frames, { fill: "forwards", easing: "ease-in-out", ...opts }).finished;
+
+  /* ---------- file info ---------- */
+  function fmtSize(b) {
+    if (b < 1024) return b + " bytes";
+    const u = ["KB", "MB", "GB", "TB"]; let i = -1;
+    do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+    return b.toFixed(b < 10 ? 1 : 0) + " " + u[i];
+  }
+  function describe(f) {
+    const name = f.name || "mystery";
+    const dot = name.lastIndexOf(".");
+    const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const isImage = /^image\/(png|jpe?g|gif|webp|bmp|svg\+xml|avif|x-icon)$/.test(f.type || "") || /^(png|jpe?g|gif|webp|bmp|avif|ico)$/.test(ext);
+    const isVideo = /^video\//.test(f.type || "") || /^(mp4|webm|mov|m4v|ogv)$/.test(ext);
+    let url = null;
+    if ((isImage || isVideo) && f instanceof Blob) { try { url = URL.createObjectURL(f); } catch (e) {} }
+    return { name, base, ext, size: f.size || 0, type: f.type || (ext ? "." + ext + " file" : "unknown type"), isImage: isImage && !!url, isVideo: isVideo && !!url, url, sample: !!f.sample };
+  }
+  function folderInfo(name, count, folders, size, capped) {
+    return { name, base: name, ext: "", size, isFolder: true, count, type: `folder with ${count.toLocaleString()}${capped ? "+" : ""} files and ${folders} subfolders`, isImage: false, isVideo: false, url: null };
+  }
+  async function describeFolder(dir) {
+    let count = 0, folders = 0, size = 0; const stack = [dir], CAP = 5000;
+    const read = (r) => new Promise((res) => r.readEntries(res, () => res([])));
+    const fileOf = (en) => new Promise((res) => en.file(res, () => res(null)));
+    while (stack.length && count < CAP) {
+      const reader = stack.pop().createReader(); let batch;
+      do {
+        batch = await read(reader);
+        for (const en of batch) {
+          if (en.isDirectory) { folders++; stack.push(en); }
+          else { count++; if (count <= 1500) { const f = await fileOf(en); if (f) size += f.size; } }
+        }
+      } while (batch.length && count < CAP);
+    }
+    return folderInfo(dir.name, count, folders, size, count >= CAP);
+  }
+  const SAMPLES = [
+    { name: "homework_FINAL_final(2).docx", size: 48211, type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+    { name: "minecraft_world_backup.zip", size: 734003200, type: "application/zip" },
+    { name: "cat_wearing_hat.png", size: 1832000, type: "image/png" },
+    { name: "taxes_2026_DO_NOT_OPEN.pdf", size: 221004, type: "application/pdf" },
+    { name: "secret_recipe.txt", size: 912, type: "text/plain" },
+    { name: "untitled song 4.mp3", size: 5420000, type: "audio/mpeg" },
+    { name: "presentation_v17.pptx", size: 9134400, type: "application/vnd.ms-powerpoint" },
+    { name: "game.exe", size: 64000000, type: "application/x-msdownload" }
+  ];
+  let sampleIdx = randi(0, SAMPLES.length - 1);
+
+  function buildActor(info) {
+    const a = document.createElement("div"); a.className = "actor";
+    const inner = info.isFolder ? `<div class="count">${info.count > 999 ? "999+" : info.count}</div><div class="ext">FOLDER</div>`
+      : info.isImage ? `<img src="${info.url}" alt="">`
+      : info.isVideo ? `<video src="${info.url}" muted autoplay loop playsinline></video><div class="play"></div>`
+      : `<div class="lines"></div><div class="ext">${esc((info.ext || "file").toUpperCase().slice(0, 6))}</div>`;
+    a.innerHTML = `<div class="file${info.isFolder ? " folder" : ""}">${inner}</div><div class="fname">${esc(info.name)}</div>`;
+    props.appendChild(a); return a;
+  }
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  /* ---------- outcomes ---------- */
+  const OUTCOMES = [
+    { id: "eat", name: "Eaten by a monster", async run(a, info) {
+        const m = mk("monster", '<div class="jaw top"></div><div class="jaw bot"></div><div class="eye"></div>');
+        await anim(m, [{ transform: "translateX(-320px)" }, { transform: "translateX(-130px)" }], { duration: 700, easing: "ease-out" });
+        tone(180, 0.2, "sawtooth", 0.05, -80);
+        await anim(a, [{ transform: "none" }, { transform: "translateX(-90px) scale(.25) rotate(-30deg)", opacity: 0 }], { duration: 380 });
+        const top = m.querySelector(".top"), bot = m.querySelector(".bot");
+        for (let i = 0; i < 4; i++) {
+          top.animate([{ transform: "rotate(-28deg)" }, { transform: "rotate(0)" }, { transform: "rotate(-28deg)" }], { duration: 260 });
+          bot.animate([{ transform: "rotate(28deg)" }, { transform: "rotate(0)" }, { transform: "rotate(28deg)" }], { duration: 260 });
+          const c = centerOf(m); burst(c.x + 70, c.y, 8, { colors: ["#fbf8ef", "#d9d2bd", "#ff5d8f"], speed: 5, size: 3 });
+          tone(120 + i * 30, 0.08, "square", 0.07); await wait(260);
+        }
+        tone(500, 0.3, "triangle", 0.06, 300);
+        const flavors = ["spicy nachos", "old pennies", "birthday cake", "a rainy Tuesday", "blue raspberry", "printer ink", "grandma's soup", "electric lemonade"];
+        return { title: "CHOMP! A monster ate it.", text: `The monster says ${info.name} tastes like ${pick(flavors)}. It rated the ${fmtSize(info.size)} meal ${randi(6, 10)}/10 and is already hungry again.` };
+    }},
+    { id: "rocket", name: "Launched into space", async run(a, info) {
+        await anim(a, [{ transform: "none" }, { transform: "translate(2px,1px)" }, { transform: "translate(-2px,-1px)" }, { transform: "none" }], { duration: 300, iterations: 3 });
+        noise(1.6, 0.08);
+        const fl = emitWhile(a, 1500, 30, { n: 5, angle: Math.PI / 2, spread: 0.35, speed: 6, colors: ["#ffd23f", "#ff9f1c", "#ff5d8f"], g: 0.05, size: 4, life: 30, dy: (c) => c.h / 2 });
+        await anim(a, [{ transform: "none" }, { transform: "translateY(-30px)", offset: 0.3 }, { transform: "translateY(-520px)" }], { duration: 1500, easing: "ease-in" });
+        await fl;
+        const days = Math.max(3, Math.round(400 - Math.log2(info.size + 2) * 12 + rand(-30, 30)));
+        return { title: "3, 2, 1... LIFTOFF!", text: `${info.name} has been launched into space. At its current speed it will reach Mars in ${days} days. It did not pack snacks.` };
+    }},
+    { id: "explode", name: "Exploded", async run(a, info) {
+        a.querySelector(".file").animate([{ filter: "none" }, { filter: "brightness(1.6) hue-rotate(-40deg)" }], { duration: 1200, fill: "forwards" });
+        for (let i = 0; i < 6; i++) { tone(300 + i * 90, 0.07, "square", 0.05); await anim(a, [{ transform: `translate(${rand(-6, 6)}px,${rand(-6, 6)}px) scale(${1 + i * 0.05})` }], { duration: 160 }); }
+        const c = centerOf(a); a.style.visibility = "hidden";
+        burst(c.x, c.y, 140, { speed: 12, size: 4, life: 60 });
+        burst(c.x, c.y, 30, { shape: "circle", colors: ["#ffd23f", "#ff9f1c"], speed: 6, size: 8, life: 30, g: 0 });
+        noise(0.8, 0.2); shake(box, 12, 500);
+        return { title: "KABOOM!", text: `${info.name} exploded into ${randi(1200, 9000).toLocaleString()} tiny pieces. Nobody knows why. The machine is pretending it didn't happen.` };
+    }},
+    { id: "shred", name: "Shredded", async run(a, info) {
+        const sh = mk("shredder"); sh.animate([{ opacity: 0, transform: "translateY(30px)" }, { opacity: 1, transform: "none" }], { duration: 300, fill: "forwards" });
+        await wait(300); noise(1.3, 0.06);
+        a.style.clipPath = "inset(0 0 0 0)";
+        const strips = [];
+        const go = anim(a, [{ transform: "none", clipPath: "inset(0 0 0 0)" }, { transform: "translateY(110px)", clipPath: "inset(0 0 100% 0)" }], { duration: 1300, easing: "linear" });
+        for (let i = 0; i < 9; i++) {
+          const s = mk("strip"); s.style.left = `calc(50% - 46px + ${i * 10.5}px)`;
+          s.animate([{ transform: "translateY(-50px)", opacity: 1 }, { transform: `translateY(${rand(30, 70)}px) rotate(${rand(-20, 20)}deg)`, opacity: 1 }], { duration: 1300 + i * 40, fill: "forwards", easing: "ease-in" });
+          strips.push(s);
+        }
+        await go;
+        return { title: "Shhhhred.", text: `${info.name} went through the shredder and came out as ${randi(9, 40)} neat little strips. Top secret status: achieved.` };
+    }},
+    { id: "pet", name: "Became a pet", async run(a, info) {
+        const f = a.querySelector(".file");
+        await anim(a, [{ transform: "scale(1)" }, { transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: 400 });
+        f.insertAdjacentHTML("afterend", '<div class="eyes"><i></i><i></i></div><div class="mouth"></div><div class="feet"><i></i><i></i></div>');
+        const c = centerOf(a); burst(c.x, c.y - 40, 20, { shape: "circle", colors: ["#ff5d8f", "#ffd23f"], speed: 4, g: -0.02, size: 4 });
+        for (let i = 0; i < 3; i++) { tone(600 + i * 120, 0.1, "triangle", 0.07); await anim(a, [{ transform: "translateY(0) scaleY(1)" }, { transform: "translateY(-50px) scaleY(1.05)" }, { transform: "translateY(0) scaleY(.9)" }, { transform: "none" }], { duration: 520 }); }
+        const petName = (info.base.replace(/[^a-z]/gi, "").slice(0, 6) || "Bitsy");
+        const nm = petName[0].toUpperCase() + petName.slice(1).toLowerCase();
+        return { title: `It's alive! Meet ${nm}.`, text: `${info.name} grew legs and is now your pet. Level ${randi(1, 99)}. Favorite food: ${pick(["paperclips", "pixels", "spreadsheets", "old emails", "cookies (the browser kind)"])}. It weighs ${fmtSize(info.size)} and wants a hug.` };
+    }},
+    { id: "fortune", name: "Read your fortune", async run(a, info) {
+        await anim(a, [{ transform: "rotate(0)" }, { transform: "rotate(-8deg)" }, { transform: "rotate(8deg)" }, { transform: "rotate(0)" }], { duration: 300, iterations: 2 });
+        const c = centerOf(a); tone(900, 0.2, "sine", 0.08, 400);
+        await anim(a, [{ transform: "none", opacity: 1 }, { transform: "scale(.4) rotate(180deg)", opacity: 0 }], { duration: 400 });
+        burst(c.x, c.y, 30, { shape: "flake", colors: ["#ffd23f"], speed: 5, g: 0, size: 5 });
+        const fortunes = ["Your next file will be even better.", "A forgotten folder holds a surprise.", "You will find something you lost behind the couch.", "Today is a good day to rename things.", "Someone will laugh at your joke tomorrow.", "Save often. The universe is watching.", "A pizza is in your near future."];
+        const ft = pick(fortunes);
+        const s = mk("slip", esc(ft)); s.animate([{ transform: "translate(-50%,-50%) scale(0) rotate(-20deg)" }, { transform: "translate(-50%,-50%) scale(1) rotate(-2deg)" }], { duration: 500, fill: "forwards", easing: "cubic-bezier(.3,1.6,.6,1)" });
+        await wait(600);
+        return { title: "The file has a fortune for you.", text: `Inside ${info.name} was a tiny paper slip. It says: "${ft}" Lucky numbers: ${[randi(1, 9), randi(10, 49), randi(50, 99)].join(", ")}.` };
+    }},
+    { id: "judges", name: "Judged by experts", async run(a, info) {
+        await anim(a, [{ transform: "none" }, { transform: "translateY(-50px)" }], { duration: 400 });
+        const wrap = mk("cards"); const scores = [randi(1, 10), randi(1, 10), randi(1, 10)];
+        const who = ["Judge Toaster", "Mx. Pixel", "Sir Byte"];
+        for (let i = 0; i < 3; i++) {
+          const c = document.createElement("div"); c.className = "card"; c.innerHTML = `<b>?</b><small>${who[i].split(" ")[1]}</small>`; wrap.appendChild(c);
+          c.animate([{ transform: "rotateY(90deg)" }, { transform: "rotateY(0)" }], { duration: 300, fill: "forwards" });
+          await wait(350); c.querySelector("b").textContent = scores[i]; tone(300 + scores[i] * 60, 0.15, "square", 0.06);
+        }
+        const total = scores.reduce((x, y) => x + y, 0);
+        if (total >= 21) { const c = centerOf(a); burst(c.x, c.y, 60, { speed: 9 }); jingle([523, 659, 784, 1046]); }
+        const verdict = total >= 24 ? "a masterpiece" : total >= 18 ? "pretty solid" : total >= 12 ? "fine, they guess" : "a mystery they refuse to discuss";
+        return { title: `The judges scored it ${total}/30.`, text: `${who[0]} gave ${scores[0]}, ${who[1]} gave ${scores[1]}, and ${who[2]} gave ${scores[2]}. Official verdict: ${info.name} is ${verdict}.` };
+    }},
+    { id: "anagram", name: "Got scrambled", async run(a, info) {
+        await anim(a, [{ transform: "none", opacity: 1 }, { transform: "scale(.6)", opacity: 0 }], { duration: 300 });
+        const letters = (info.base.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 12) || "FILE").split("");
+        const wrap = mk("tiles");
+        letters.forEach((l) => { const t = document.createElement("div"); t.className = "tile"; t.textContent = l; wrap.appendChild(t); });
+        await wait(500);
+        let shuffled;
+        for (let round = 0; round < 4; round++) {
+          shuffled = [...letters].sort(() => Math.random() - 0.5);
+          [...wrap.children].forEach((t, i) => { t.textContent = shuffled[i]; t.animate([{ transform: "translateY(0)" }, { transform: `translateY(${rand(-24, -8)}px) rotate(${rand(-15, 15)}deg)` }, { transform: "none" }], { duration: 260, delay: i * 18 }); });
+          tone(400 + round * 100, 0.06, "square", 0.05); await wait(330);
+        }
+        const newName = shuffled.join("").toLowerCase() + (info.ext ? "." + info.ext : "");
+        return { title: "Scrambled!", text: `The machine shuffled the letters. ${info.name} is now officially called "${newName}". Good luck finding it.` };
+    }},
+    { id: "appraise", name: "Got appraised", async run(a, info) {
+        const price = Math.round(Math.pow(10, rand(0, 6.5)));
+        const tag = mk("pricetag", `<div class="string"></div><div class="tagbody">$${price.toLocaleString()}</div>`);
+        await anim(tag, [{ transform: "translateY(-200px) rotate(0)" }, { transform: "translateY(0) rotate(14deg)" }, { transform: "rotate(-8deg)" }, { transform: "rotate(4deg)" }, { transform: "rotate(0)" }], { duration: 1200, easing: "ease-out" });
+        jingle([784, 988, 1318], 110, "triangle");
+        const c = centerOf(tag); burst(c.x + 60, c.y + 40, 25, { shape: "circle", colors: ["#ffd23f"], speed: 5, size: 3 });
+        const where = price > 100000 ? "It belongs in a museum." : price > 1000 ? "Not bad! Keep it somewhere safe." : "That's about the price of a sandwich.";
+        return { title: `Appraised at $${price.toLocaleString()}.`, text: `Our expert looked at ${info.name} through a tiny magnifying glass and declared it worth $${price.toLocaleString()}. ${where}` };
+    }},
+    { id: "fish", name: "Turned into a fish", async run(a, info) {
+        a.querySelector(".file").insertAdjacentHTML("beforebegin", '<div class="tail"></div>');
+        a.querySelector(".file").insertAdjacentHTML("afterend", '<div class="eyes" style="left:10px"><i></i></div>');
+        tone(300, 0.4, "sine", 0.08, 300);
+        const bub = emitWhile(a, 2400, 120, { n: 1, shape: "ring", colors: ["#5cc8ff", "#bfe9ff"], g: -0.08, speed: 1, min: 0.2, size: 4, life: 60, dy: () => -30 });
+        const f = []; for (let i = 0; i <= 12; i++) f.push({ transform: `translate(${Math.sin(i / 12 * Math.PI * 2) * -150}px, ${Math.sin(i / 12 * Math.PI * 4) * 40}px) rotate(${Math.cos(i / 12 * Math.PI * 4) * 12}deg) scaleX(${i < 4 || i > 9 ? 1 : -1})` });
+        await anim(a, f, { duration: 2400, easing: "linear" }); await bub;
+        return { title: "Blub blub.", text: `${info.name} turned into a fish and swam laps around the machine. Species: ${pick(["Rainbow Bytefish", "Spotted .tmp", "Great Folder Shark", "Pixel Guppy"])}. It is ${fmtSize(info.size)} long, which is very long for a fish.` };
+    }},
+    { id: "blackhole", name: "Sucked into a black hole", async run(a, info) {
+        const h = mk("hole"); h.animate([{ transform: "scale(0) rotate(0)" }, { transform: "scale(1) rotate(360deg)" }], { duration: 600, fill: "forwards" });
+        h.animate([{ rotate: "0deg" }, { rotate: "360deg" }], { duration: 900, iterations: Infinity });
+        await anim(a, [{ transform: "none" }, { transform: "translateX(130px) rotate(20deg)" }], { duration: 500 });
+        tone(400, 1.6, "sawtooth", 0.05, -360);
+        const f = []; for (let i = 0; i <= 24; i++) { const t = i / 24; f.push({ transform: `rotate(${-t * 1080}deg) translateX(${130 * (1 - t)}px) scale(${1 - t * 0.95})`, opacity: 1 - t * 0.6 }); }
+        await anim(a, f, { duration: 1600, easing: "ease-in" }); a.style.visibility = "hidden";
+        await anim(h, [{ transform: "scale(1)" }, { transform: "scale(1.3)" }, { transform: "scale(0)" }], { duration: 500 });
+        const c = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 - 4 }; burst(c.x, c.y, 50, { g: 0, speed: 6, size: 2, colors: ["#b388ff", "#f4f0ff"] });
+        return { title: "Gone. Into the void.", text: `A black hole opened and swallowed ${info.name}. Scientists estimate it now exists in ${randi(2, 11)} dimensions at once. (Relax, your real file is fine.)` };
+    }},
+    { id: "freeze", name: "Frozen solid", async run(a, info) {
+        a.querySelector(".file").animate([{ filter: "none" }, { filter: "saturate(.4) hue-rotate(160deg) brightness(1.1)" }], { duration: 900, fill: "forwards" });
+        const fl = emitWhile(a, 1200, 60, { n: 2, shape: "flake", colors: ["#e6f7ff", "#5cc8ff"], g: 0.05, speed: 3, size: 4, life: 60, jx: 90, dy: () => -90 });
+        const ice = mk("ice"); await anim(ice, [{ transform: "scaleY(0)", transformOrigin: "bottom" }, { transform: "scaleY(1)", transformOrigin: "bottom" }], { duration: 1000, easing: "ease-out" });
+        await fl; tone(1400, 0.05, "square", 0.05); tone(1800, 0.05, "square", 0.04);
+        for (let i = 0; i < 3; i++) await anim(a, [{ transform: "translateX(-2px)" }, { transform: "translateX(2px)" }], { duration: 60, iterations: 3 });
+        return { title: "Frozen solid!", text: `It is ${randi(-90, -20)}°C in here. ${info.name} is now an ice cube and will thaw in about ${randi(2, 400)} years. Please do not lick.` };
+    }},
+    { id: "clone", name: "Cloned itself", async run(a, info) {
+        for (let i = 0; i < 3; i++) { tone(500 + i * 200, 0.1, "square", 0.05); await anim(a, [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], { duration: 250 }); }
+        const n = randi(30, 99); const w = stage.clientWidth;
+        for (let k = 0; k < 5; k++) { for (let i = 0; i < n / 5; i++) burst(rand(10, w - 10), rand(-60, -10), 1, { shape: "file", angle: Math.PI / 2, spread: 0.2, speed: 4, min: 1, g: 0.12, size: 5, life: 90 }); await wait(160); }
+        jingle([392, 523, 659, 784, 659, 784], 80);
+        return { title: `Uh oh. There are ${n} of them now.`, text: `${info.name} copied itself ${n} times. Total size: ${fmtSize(info.size * n)}. Don't worry, these copies are only on this screen.` };
+    }},
+    { id: "giant", name: "Grew giant", async run(a, info) {
+        tone(150, 1.2, "sawtooth", 0.05, 250);
+        await anim(a, [{ transform: "scale(1)" }, { transform: "scale(1.4) rotate(-4deg)" }, { transform: "scale(1.3) rotate(3deg)" }, { transform: "scale(2.2) rotate(-2deg)" }, { transform: "scale(2) rotate(0)" }], { duration: 1300, easing: "ease-out" });
+        shake(box, 10, 500); noise(0.4, 0.15);
+        const c = centerOf(a); burst(c.x, c.y + 110, 30, { angle: -Math.PI / 2, spread: 1.2, colors: ["#3b3170", "#a99fd1"], speed: 6, size: 4 });
+        const mult = randi(10, 500);
+        return { title: "It grew GIANT!", text: `${info.name} drank a growth potion and is now ${mult} times bigger. In theory that makes it ${fmtSize(info.size * mult)}. The machine is getting a little nervous.` };
+    }},
+    { id: "teleport", name: "Teleported away", async run(a, info) {
+        const W = stage.clientWidth, H = stage.clientHeight;
+        for (let i = 0; i < 5; i++) {
+          const c = centerOf(a); burst(c.x, c.y, 16, { shape: "circle", colors: ["#b388ff", "#5cc8ff"], g: 0, speed: 4, size: 3, life: 25 });
+          tone(800 + i * 150, 0.08, "sine", 0.07, -400);
+          const x = rand(-W / 2 + 60, W / 2 - 60), y = rand(-H / 2 + 70, H / 2 - 80);
+          await anim(a, [{ opacity: 1 }, { opacity: 0 }], { duration: 120 });
+          a.style.transform = `translate(${x}px, ${y}px)`; a.getAnimations().forEach((an) => an.cancel());
+          await anim(a, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 }); await wait(160);
+        }
+        await anim(a, [{ opacity: 1, filter: "none" }, { opacity: 0, filter: "blur(6px)" }], { duration: 300 });
+        const places = ["a lighthouse in Norway", "the bottom of a cereal box", "the Moon (the dark side)", "your neighbor's fridge", "a llama farm in Peru", "the year 1987", "inside a video game cartridge"];
+        return { title: "Zap! It teleported.", text: `${info.name} blinked around the screen and then teleported to ${pick(places)}. It sent a postcard. It says "wish you were here."` };
+    }},
+    { id: "party", name: "Won a prize", rare: true, async run(a, info) {
+        const n = randi(1, 9) * 1000000;
+        await anim(a, [{ transform: "none" }, { transform: "translateY(-30px) scale(1.2)" }], { duration: 400, easing: "cubic-bezier(.3,1.6,.6,1)" });
+        jingle([523, 523, 523, 659, 784, 1046], 100);
+        const W = stage.clientWidth;
+        for (let k = 0; k < 4; k++) { burst(20, stage.clientHeight - 20, 50, { angle: -Math.PI / 3, spread: 0.4, speed: 14, min: 6 }); burst(W - 20, stage.clientHeight - 20, 50, { angle: -Math.PI * 2 / 3, spread: 0.4, speed: 14, min: 6 }); await wait(300); }
+        return { title: `You are the ${n.toLocaleString()}th file!`, text: `Lights! Confetti! ${info.name} is a lucky winner. Your prize is a feeling of deep satisfaction and this very nice confetti. Collect it before it disappears.` };
+    }},
+    { id: "gallery", name: "Hung in a museum", rare: true, only: (info) => info.isImage || info.isVideo, async run(a, info) {
+        await anim(a, [{ transform: "none", opacity: 1 }, { transform: "scale(.6)", opacity: 0 }], { duration: 300 });
+        const fr = mk("frame", info.isVideo ? `<video src="${info.url}" muted autoplay loop playsinline></video>` : `<img src="${info.url}" alt="Your picture in a golden frame">`);
+        fr.animate([{ transform: "translate(-50%,-150%)" }, { transform: "translate(-50%,-50%)" }], { duration: 600, fill: "forwards", easing: "cubic-bezier(.3,1.4,.6,1)" });
+        await wait(600); jingle([392, 494, 587, 784], 160, "triangle");
+        const yr = randi(1500, 1900), artist = pick(["Vincent van Pixel", "Leonardo da Zip", "Claude Monet-ized", "Frida Kahl-JPEG"]);
+        const pl = mk("placard", `"${esc(info.base)}" · ${artist}, ${yr}`);
+        pl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, fill: "forwards" });
+        return { title: "Your picture is now museum art.", text: `Critics are calling it "the most important ${fmtSize(info.size)} of the century". Painted by ${artist} in ${yr}, apparently. Please stand behind the velvet rope.` };
+    }}
+  ];
+
+  /* ---------- collection ---------- */
+  let found = new Set();
+  try { found = new Set(JSON.parse(localStorage.getItem("fileRouletteFound") || "[]")); } catch (e) {}
+  function saveFound() { try { localStorage.setItem("fileRouletteFound", JSON.stringify([...found])); } catch (e) {} }
+  function renderChips() {
+    const chips = $("#chips"); chips.innerHTML = "";
+    OUTCOMES.forEach((o) => {
+      const d = document.createElement("div"); const got = found.has(o.id);
+      d.className = "chip" + (got ? " found" : "") + (o.rare ? " rare" : "");
+      d.textContent = got ? o.name : (o.id === "gallery" ? "??? (try a picture or video)" : "???");
+      chips.appendChild(d);
+    });
+    const n = OUTCOMES.filter((o) => found.has(o.id)).length;
+    $("#progressText").textContent = n === OUTCOMES.length ? `All ${n} found! You are the File Roulette champion.` : `${n} of ${OUTCOMES.length} found. Keep dropping files to discover them all.`;
+    $("#meterFill").style.width = (n / OUTCOMES.length * 100) + "%";
+  }
+  renderChips();
+
+  /* ---------- flow ---------- */
+  let busy = false, queue = [], lastId = null, current = null;
+  function choose(info) {
+    let pool = OUTCOMES.filter((o) => (!o.only || o.only(info)) && o.id !== lastId);
+    if ((info.isImage || info.isVideo) && Math.random() < 0.3 && lastId !== "gallery") return OUTCOMES.find((o) => o.id === "gallery");
+    pool = pool.flatMap((o) => o.rare ? [o] : [o, o, o]);
+    return pick(pool);
+  }
+  async function play(info) {
+    if (busy) return; busy = true; current = info;
+    result.hidden = true; drop.hidden = true; stage.hidden = false; props.innerHTML = ""; parts.length = 0;
+    sizeCanvas();
+    const a = buildActor(info);
+    tone(220, 0.15, "square", 0.06, 300);
+    await anim(a, [{ transform: "translateY(-260px) rotate(-12deg)" }, { transform: "translateY(10px) rotate(3deg)", offset: 0.75 }, { transform: "none" }], { duration: 550, easing: "ease-in" });
+    const c = centerOf(a); burst(c.x, c.y + 70, 12, { angle: -Math.PI / 2, spread: 1.3, colors: ["#3b3170", "#a99fd1"], speed: 4, size: 3 });
+    // drumroll
+    for (let i = 0; i < 6; i++) { tone(160 + i * 25, 0.05, "square", 0.04); await wait(90); }
+    const o = choose(info); lastId = o.id;
+    let out;
+    try { out = await o.run(a, info); } catch (e) { out = { title: "Something weird happened.", text: `The machine got confused by ${info.name}. That counts as random, right?` }; }
+    const isNew = !found.has(o.id); found.add(o.id); saveFound(); renderChips();
+    $("#rBadge").textContent = isNew ? "New outcome!" : o.name; $("#rBadge").className = "badge" + (isNew ? " new" : "");
+    $("#rTitle").textContent = out.title; $("#rText").textContent = out.text;
+    $("#rMeta").textContent = `${info.name} · ${sizeLabel(info)}${info.sample ? " · sample file" : ""}`;
+    $("#againBtn").textContent = queue.length ? `Next file (${queue.length} waiting)` : "Drop another file";
+    result.hidden = false; busy = false;
+    result.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+  }
+  function reset() { if (busy) return; stage.hidden = true; drop.hidden = false; result.hidden = true; props.innerHTML = ""; parts.length = 0; }
+  function startInfos(infos) {
+    if (!infos.length || busy) return;
+    queue = infos.slice(1); play(infos[0]);
+  }
+  function handleFiles(list) { startInfos([...list].map(describe)); }
+  const sizeLabel = (info) => info.isFolder ? `${fmtSize(info.size)} · ${info.type}` : `${fmtSize(info.size)} · ${info.type}`;
+
+  $("#againBtn").onclick = () => { if (queue.length) play(queue.shift()); else reset(); };
+  $("#respinBtn").onclick = () => { if (current) play(current); };
+  // In the desktop app this opens a real File Explorer window; elsewhere it falls back to the file picker.
+  const openExplorer = () => { if (window.roulette) window.roulette.openExplorer(); else $("#fileInput").click(); };
+  $("#pickBtn").onclick = (e) => { e.stopPropagation(); openExplorer(); };
+  $("#sampleBtn").onclick = (e) => { e.stopPropagation(); const s = SAMPLES[sampleIdx++ % SAMPLES.length]; queue = []; play(describe({ ...s, sample: true })); };
+  drop.onclick = openExplorer;
+  drop.onkeydown = (e) => { if (e.target === drop && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openExplorer(); } };
+  $("#fileInput").onchange = (e) => { handleFiles(e.target.files); e.target.value = ""; };
+  $("#folderInput").onchange = (e) => {
+    const files = [...e.target.files]; e.target.value = "";
+    if (!files.length) return;
+    const name = (files[0].webkitRelativePath || "folder").split("/")[0];
+    const subs = new Set(files.map((f) => (f.webkitRelativePath || "").split("/").slice(1, -1).join("/")).filter(Boolean));
+    startInfos([folderInfo(name, files.length, subs.size, files.reduce((s, f) => s + f.size, 0), false)]);
+  };
+
+  // Accept drops anywhere on the page so the browser never opens the file instead.
+  let depth = 0;
+  window.addEventListener("dragenter", (e) => { e.preventDefault(); depth++; drop.classList.add("over"); });
+  window.addEventListener("dragleave", () => { depth = Math.max(0, depth - 1); if (!depth) drop.classList.remove("over"); });
+  window.addEventListener("dragover", (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; });
+  window.addEventListener("drop", async (e) => {
+    e.preventDefault(); depth = 0; drop.classList.remove("over");
+    if (!e.dataTransfer || busy) return;
+    // Grab entries right away: the browser clears them after the first await.
+    const items = [...e.dataTransfer.items].filter((it) => it.kind === "file");
+    const entries = items.map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null));
+    const files = [...e.dataTransfer.files];
+    if (!files.length) return;
+    const infos = await Promise.all(files.map((f, i) => entries[i] && entries[i].isDirectory ? describeFolder(entries[i]) : describe(f)));
+    startInfos(infos);
+  });
+
+  $("#soundBtn").onclick = (e) => { soundOn = !soundOn; e.target.textContent = "Sound: " + (soundOn ? "on" : "off"); e.target.setAttribute("aria-pressed", soundOn); };
+  $("#resetBtn").onclick = () => { found.clear(); saveFound(); renderChips(); };
+  window.addEventListener("resize", () => { if (!stage.hidden) sizeCanvas(); });
+})();
+</script>
+</body>
+</html>

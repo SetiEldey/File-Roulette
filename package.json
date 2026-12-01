@@ -1,0 +1,30 @@
+{
+  "name": "file-roulette",
+  "version": "1.0.0",
+  "description": "Drop any file, picture, video or folder and something random happens.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "build": {
+    "appId": "local.fileroulette",
+    "productName": "File Roulette",
+    "files": [
+      "main.js",
+      "preload.js",
+      "file-roulette.html"
+    ],
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "File Roulette.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  }
+}
